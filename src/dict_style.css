@@ -15,7 +15,7 @@
   height: 1em;
   position: absolute;
   z-index: 9999;
-  background-color: white;
+  color: grey;
   cursor: pointer;
   -moz-user-select: none;
   -webkit-user-select: none;

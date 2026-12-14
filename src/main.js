@@ -1,32 +1,27 @@
 "use strict";
 
 const kMaxDefinitionWidthPercent = 0.3;
+const kBookId = "merriamswebpage-bookicon";
+const kDefinitionId = "merriamswebpage-container";
 
-var definitionElement = null;
-var definitionIsHidden = true;
 var mouseDownPosition = { x: -1, y: -1 };
 var definitionIsDragging = false;
-var bookElement = null;
-var bookIsHidden = true;
 
-createBookElement();
-bookElement.addEventListener("click", handleBookClick);
 document.addEventListener("click", handleDocumentClick);
 document.addEventListener("selectionchange", handleSelectionChange);
 
 // Lookup request handler
 browser.runtime.onMessage.addListener(request => {
-  if (definitionElement == null)
-    createDefinitionElement();
-
-  emptyDefinitionElement();
-  fillDefinitionElement(request);
-  return Promise.resolve({response: "All is well"});
+  getDefinitionElement()?.remove();
+  createDefinitionElement(request);
+  return Promise.resolve({ response: "All is well" });
 });
 
-function createBookElement() {
+function createBookElement(word, x, y) {
   // Make the element
   var book = document.createElement("div");
+  book.id = kBookId;
+  book.addEventListener("click", handleBookClick);
   var xhr = new XMLHttpRequest();
   xhr.open("GET", browser.runtime.getURL("book-solid.svg"), false);
   xhr.overrideMimeType("image/svg+xml");
@@ -37,11 +32,17 @@ function createBookElement() {
 
   // Style it
   book.className = "merriamswebpage-bookicon";
-  book.style.visibility = "hidden";
+  book.style.left = `calc(${x}px - 1em)`;
+  book.style.top = `calc(${y}px - 1ch)`;
+  book.title = `Look up "${word}"`;
 
   // Add to document
-  bookElement = book;
   document.body.appendChild(book);
+  return book;
+}
+
+function getDefinitionElement() {
+  return document.getElementById(kDefinitionId);
 }
 
 /*
@@ -56,20 +57,14 @@ function createBookElement() {
  *      </dl>
  *    </div>
  */
-function createDefinitionElement() {
-  // Find coordinates of word on page
-  // const position = getSelectionCoords(window);
-  const selection = window.getSelection();
-  const anchorOffset = selection.anchorOffset;
-  const anchor = selection.anchorNode;
-  const parentAnchor = anchor.parentNode;
-
+function createDefinitionElement(message) {
   /* 
    * Create the element
    * We leave the definitions in the <dt> tag undefined, since the number of definitions
    * changes for each word.
    */
   var container = document.createElement("div");
+  container.id = kDefinitionId;
   var definitionList = document.createElement("dl");
   var word = document.createElement("dt");
   var link = document.createElement("a");
@@ -94,25 +89,24 @@ function createDefinitionElement() {
   container.className = "merriamswebpage-container";
   link.target = "_blank";
   link.title = "View full entry";
-  container.style.visibility = "hidden";
 
   // Stop clicks inside the element from closing the window
   container.addEventListener("click", event => event.stopPropagation());
 
   // Allow user to drag definition
-  container.addEventListener("mousedown", event => { 
+  container.addEventListener("mousedown", event => {
     if (event.target != container && container.contains(event.target))
       return;
-    mouseDownPosition = { x: event.offsetX, y: event.offsetY }; 
-    definitionIsDragging = true; 
+    mouseDownPosition = { x: event.offsetX, y: event.offsetY };
+    definitionIsDragging = true;
   });
-  container.addEventListener("mouseup",   () => { 
+  container.addEventListener("mouseup", () => {
     mouseDownPosition = { x: -1, y: -1 };
     definitionIsDragging = false;
   });
-  document.addEventListener("mousemove", 
+  document.addEventListener("mousemove",
     function (event) {
-      if (!definitionIsHidden && definitionIsDragging) {
+      if (definitionIsDragging) {
         event.stopPropagation();
         const x = event.pageX - mouseDownPosition.x;
         const y = event.pageY - mouseDownPosition.y;
@@ -122,12 +116,12 @@ function createDefinitionElement() {
     }
   );
 
-  // Update our global variable
-  definitionElement = { container: container, word: word, span: span, definition: definition };
+  var definitionElement = { container: container, word: word, span: span, definition: definition };
   document.body.append(definitionElement.container);
+  fillDefinition(definitionElement, message)
 }
 
-function fillDefinitionElement(message) {
+function fillDefinition(definitionElement, message) {
   const dictEntry = message.content;
   var container = definitionElement.container;
   var definitionList = container.firstChild;
@@ -140,7 +134,7 @@ function fillDefinitionElement(message) {
     // Extract the content we need
     const word = dictEntry["hwi"]["hw"].replaceAll("*", "\u00B7");
     const short = dictEntry["shortdef"];
-   
+
     // Fill the existing definition element
     if (short.length == 0) {
       definitionElement.word.innerText = "No short definition available, view full entry";
@@ -172,39 +166,26 @@ function fillDefinitionElement(message) {
     }
   }
 
-  // Style the element
-  definitionIsHidden = false;
-  updateVisibility();
-
   const selection = window.getSelection();
   const boundingRect = selection.getRangeAt(0).getBoundingClientRect();
   const x = boundingRect.x + window.scrollX - 0.5 * container.clientWidth;
   const y = boundingRect.y + window.scrollY - container.clientHeight - 5; // The -5 is approx. height of a line
   container.style.left = `${x}px`;
-  container.style.top = `${y}px`; 
-  container.style.maxWidth = `${Math.min(boundingRect.x + window.scrollX, Math.min(window.innerWidth - (boundingRect.x + window.scrollX), kMaxDefinitionWidthPercent * window.innerWidth))}px`;
-}
-
-function emptyDefinitionElement() {
-  var definitions = definitionElement.container.querySelectorAll("dd");
-  definitions.forEach((node) => {
-    definitionElement.container.firstChild.removeChild(node);
-  });
-}
-
-function updateVisibility() {
-  if (definitionIsHidden) {
-    definitionElement.container.style.visibility = "hidden";
-    definitionElement.container.style["backdrop-filter"] = "none";
-  } else {
-    definitionElement.container.style.visibility = "visible";
-    definitionElement.container.style["backdrop-filter"] = "blur(4px)";
-  }
+  container.style.top = `${y}px`;
+  const width = Math.min(
+    boundingRect.x + window.scrollX,
+    Math.min(
+      window.innerWidth - (boundingRect.x + window.scrollX),
+      kMaxDefinitionWidthPercent * window.innerWidth));
+  container.style.maxWidth = `${width}px`;
 }
 
 function handleDocumentClick(mouseEvent) {
-  definitionIsHidden = true;
-  updateVisibility();
+  document.getElementById(kDefinitionId)?.remove();
+}
+
+function getBookElement() {
+  return document.getElementById(kBookId);
 }
 
 function handleBookClick(mouseEvent) {
@@ -212,32 +193,26 @@ function handleBookClick(mouseEvent) {
   const word = selection.getRangeAt(0).toString().trim();
 
   // Send the selected word to the background script
-  browser.runtime.sendMessage({headword: word}).catch(err => console.error(err));
-  bookElement.style.visibility = "hidden";
+  browser.runtime.sendMessage({ headword: word }).catch(err => console.error(err));
   mouseEvent.stopPropagation();
+  getBookElement()?.remove();
 }
 
 function handleSelectionChange(event) {
-  if (definitionElement == null)
-    createDefinitionElement();
-
   const selection = window.getSelection();
   const word = selection.getRangeAt(0).toString().trim();
 
-  if (definitionElement.container.contains(selection.anchorNode))
+  getBookElement()?.remove();
+
+  if (getDefinitionElement()?.contains(selection.anchorNode) ?? false)
     return;
 
   // Check if our selection contains only one word
   if (!word.includes(" ") && word.length > 0) {
     // Move the dictionary icon
     const boundingRect = selection.getRangeAt(0).getBoundingClientRect();
-    bookElement.style.left = `calc(${boundingRect.x + window.scrollX}px - 1em)`;
-    bookElement.style.top = `calc(${boundingRect.y + window.scrollY - bookElement.clientHeight}px - 1ch)`;
-
-    // Show the icon
-    bookElement.title = `Look up "${word}"`;
-    bookElement.style.visibility = "visible";
-  } else {
-    bookElement.style.visibility = "hidden";
+    var x = boundingRect.x + window.scrollX;
+    var y = boundingRect.y + window.scrollY - bookElement.clientHeight;
+    createBookElement(word, x, y);
   }
 }
